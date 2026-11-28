@@ -644,7 +644,7 @@ struct RootView: View {
     @State private var musicChannelStripFrame = MusicChannelStripFramePreferenceKey.defaultValue
     @State private var ppabangPanelFrame = PpabangPanelFramePreferenceKey.defaultValue
     @State private var ppabangCardFrame = CGRect.zero
-    @AppStorage("phoneLandscapePpabangWidthRatio") private var phoneLandscapePpabangWidthRatio: Double = 0.46
+    @AppStorage("phoneLandscapeDashboardWidthRatio") private var phoneLandscapePpabangWidthRatio: Double = 0.48
     @State private var phoneLandscapeSplitDragStartRatio: Double?
     @State private var isPhoneLandscapeRadioSelected = false
     // Mac Catalyst 전용 카드 순서 편집 모드. 다른 플랫폼에서는 항상 false로 유지되어 동작에 영향을 주지 않습니다.
@@ -5489,9 +5489,11 @@ private struct FlipClockFace: View {
     let isDimmed: Bool
     let clockScale: Double
     let clockFont: ClockFontChoice
+    var flipDigitFont: ClockFontChoice? = nil
     var hourMode: ClockHourMode = .twentyFour
 
     var body: some View {
+        let activeDigitFont = flipDigitFont ?? clockFont
         let components = Calendar.current.dateComponents([.hour, .minute], from: date)
         let rawHour = components.hour ?? 0
         let displayHour = hourMode == .twelve ? (rawHour % 12 == 0 ? 12 : rawHour % 12) : rawHour
@@ -5500,17 +5502,17 @@ private struct FlipClockFace: View {
                     value: String(format: "%02d", displayHour),
                     isPortrait: isPortrait,
                     isDimmed: isDimmed,
-                    clockFont: clockFont
+                    clockFont: activeDigitFont
                 )
                 Text(":")
-                    .font(clockFont.font(size: isPortrait ? 48 : 62))
+                    .font(activeDigitFont.font(size: isPortrait ? 48 : 62))
                     .opacity(isDimmed ? 0.42 : 0.72)
-                    .offset(y: clockFont.clockVerticalOffset(size: isPortrait ? 48 : 62))
+                    .offset(y: activeDigitFont.clockVerticalOffset(size: isPortrait ? 48 : 62))
                 FlipClockCard(
                     value: String(format: "%02d", components.minute ?? 0),
                     isPortrait: isPortrait,
                     isDimmed: isDimmed,
-                    clockFont: clockFont
+                    clockFont: activeDigitFont
                 )
         }
         .scaleEffect(clockScale)
@@ -6093,16 +6095,19 @@ private extension RootView {
     func phoneLandscapeHome(contentSize: CGSize, activeContentOpacity: Double) -> some View {
         let clampedRatio = min(max(phoneLandscapePpabangWidthRatio, 0.28), 0.72)
         let dividerWidth: CGFloat = 14
-        let availableSplitWidth = max(0, contentSize.width - dividerWidth)
+        let horizontalPadding: CGFloat = 8
+        let availableWidth = max(0, contentSize.width - (horizontalPadding * 2))
+        let availableSplitWidth = max(0, availableWidth - dividerWidth)
         let leftPaneWidth = availableSplitWidth * clampedRatio
         let rightPaneWidth = max(0, availableSplitWidth - leftPaneWidth)
 
-        return VStack(spacing: 4) {
+        return VStack(spacing: 6) {
             topBar(isPortrait: false)
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.top, 4)
                 .opacity(didInitialize ? activeContentOpacity : 0)
 
+            // Row 1: upper media / (date + clock)
             HStack(spacing: 0) {
                 phoneLandscapeLeftCard(width: leftPaneWidth)
                 phoneLandscapeSplitDivider(
@@ -6110,12 +6115,72 @@ private extension RootView {
                     availableSplitWidth: availableSplitWidth,
                     clampedRatio: clampedRatio
                 )
-                phoneLandscapeRightColumn(
+                phoneLandscapeRightClock(
                     width: rightPaneWidth,
                     contentHeight: contentSize.height,
                     activeContentOpacity: activeContentOpacity
                 )
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Row 2: native playback controls / weather bar
+            HStack(spacing: 0) {
+                Group {
+                    if isPhoneLandscapeRadioSelected {
+                        Color.clear
+                    } else {
+                        ppabangMiniPlayerControls(
+                            size: CGSize(width: (leftPaneWidth - 12) / 3, height: 38),
+                            isHorizontal: true
+                        )
+                        .reportingPpabangPanelFrame()
+                    }
+                }
+                .frame(width: leftPaneWidth)
+
+                Color.clear
+                    .frame(width: dividerWidth, height: 1)
+
+                PhoneLandscapeWeatherBar(service: weather)
+                    .frame(width: rightPaneWidth)
+                    .opacity(didInitialize ? activeContentOpacity : 0)
+            }
+            .frame(height: 38)
+
+            statusBanners
+                .padding(.horizontal, 8)
+
+            // Row 3: source picker / two simple icon+text buttons at height 32
+            HStack(spacing: 0) {
+                phoneLandscapeSourceSwitcher()
+                    .frame(width: leftPaneWidth)
+
+                Color.clear
+                    .frame(width: dividerWidth, height: 1)
+
+                HStack(spacing: 8) {
+                    phoneLandscapeActionButton(
+                        title: "잠소리",
+                        systemImage: "waveform",
+                        width: max(1, (rightPaneWidth - 8) / 2)
+                    ) {
+                        openRecordings()
+                    }
+                    phoneLandscapeActionButton(
+                        title: "설정",
+                        systemImage: "gearshape",
+                        width: max(1, (rightPaneWidth - 8) / 2)
+                    ) {
+                        openSettings()
+                    }
+                }
+                .frame(width: rightPaneWidth)
+            }
+            .padding(.bottom, 12)
+        }
+        .padding(.horizontal, horizontalPadding)
+        .onPreferenceChange(PpabangPanelFramePreferenceKey.self) {
+            ppabangPanelFrame = $0
         }
         .zIndex(5)
         .onAppear {
@@ -6133,45 +6198,50 @@ private extension RootView {
         }
     }
 
-    func phoneLandscapeLeftCard(width: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-
-            VStack(spacing: 6) {
-                if isPhoneLandscapeRadioSelected,
-                   let selectedRadio = landscapeRadioChannel {
-                    phoneLandscapeRadioPanel(selectedRadio: selectedRadio)
-                } else {
-                    ppabangPlayerPanel(isPortrait: false, isLandscapeCompact: true)
-                        .reportingPpabangPanelFrame()
-
-                    ppabangMiniPlayerControls(
-                        size: HomeSharedControlMetrics.size(isPhoneLandscape: true),
-                        isHorizontal: true
-                    )
-                    .reportingPpabangPanelFrame()
-                }
-
-                phoneLandscapeSourceSwitcher()
+    @ViewBuilder
+    func phoneLandscapeActionButton(
+        title: String,
+        systemImage: String,
+        width: CGFloat,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
             }
-            .padding(8)
+            .foregroundStyle(.white.opacity(0.9))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
-                Color(white: 0.09).opacity(0.92),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                Color.white.opacity(0.1),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
             )
             .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(settings.value.displayTheme.accentColor.opacity(0.45), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
             }
+        }
+        .buttonStyle(.plain)
+        .frame(width: width, height: 32)
+    }
 
-            Spacer(minLength: 0)
+    func phoneLandscapeLeftCard(width: CGFloat) -> some View {
+        Group {
+            if isPhoneLandscapeRadioSelected,
+               let selectedRadio = landscapeRadioChannel {
+                phoneLandscapeRadioPanel(selectedRadio: selectedRadio)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ppabangPlayerPanel(isPortrait: false, isLandscapeCompact: true)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .reportingPpabangPanelFrame()
+            }
         }
-        .padding(.leading, 4)
-        .padding(.vertical, 6)
         .frame(width: width)
-        .onPreferenceChange(PpabangPanelFramePreferenceKey.self) {
-            ppabangPanelFrame = $0
-        }
     }
 
     func phoneLandscapeSplitDivider(
@@ -6207,29 +6277,130 @@ private extension RootView {
             .accessibilityValue("\(Int((clampedRatio * 100).rounded()))%")
     }
 
-    func phoneLandscapeRightColumn(
+    func phoneLandscapeRightClock(
         width: CGFloat,
         contentHeight: CGFloat,
         activeContentOpacity: Double
     ) -> some View {
-        VStack(spacing: 0) {
-            phoneLandscapeSideControls(excludesBoyiso: true)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 4)
+        GeometryReader { proxy in
+            let availableHeight = proxy.size.height
+            // Available height for FlipClockFace excluding date panel and vertical spacing
+            let clockHeight = max(20, availableHeight - 34)
+            let clockScale = max(0.1, min(clockHeight / 116, (width - 6) / 380))
+            VStack(spacing: 4) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    StandDatePanel(date: UICatalogLaunch.fixedDate ?? context.date, isPortrait: false)
+                }
+                .foregroundStyle(.white.opacity(0.88))
 
-            statusBanners
-                .padding(.horizontal, 12)
-
-            centerContent(
-                isPortrait: false,
-                canvasSize: CGSize(width: width, height: max(0, contentHeight - 120))
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    FlipClockFace(
+                        date: UICatalogLaunch.fixedDate ?? context.date,
+                        isPortrait: false,
+                        isDimmed: false,
+                        clockScale: clockScale,
+                        clockFont: settings.value.clockFont,
+                        flipDigitFont: settings.value.flipDigitFont,
+                        hourMode: .twelve
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, StandControlLayoutMetrics.bottomPadding(isPortrait: false))
         .frame(width: width)
-        .frame(maxHeight: .infinity)
         .opacity(didInitialize ? activeContentOpacity : 0)
+    }
+
+    private struct PhoneLandscapeWeatherBar: View {
+        @ObservedObject var service: WeatherService
+
+        var body: some View {
+            HStack(spacing: 6) {
+                Image(systemName: iconName)
+                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: 14, weight: .semibold))
+
+                Text(temperatureSummaryText)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+
+                if let feelsLike = feelsLikeText {
+                    Text("·")
+                        .font(.system(size: 12, weight: .bold))
+                        .opacity(0.4)
+                    Text(feelsLike)
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                }
+
+                if let locality = service.locationName, !locality.isEmpty {
+                    Text("·")
+                        .font(.system(size: 12, weight: .bold))
+                        .opacity(0.4)
+                    Text(locality)
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(
+                Color.white.opacity(0.07),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(accessibilityText)
+        }
+        private var iconName: String {
+            if let weather = service.weather {
+                return weather.systemImage
+            }
+            switch service.availability {
+            case .locationDenied:
+                return "location.slash.fill"
+            case .failed:
+                return "exclamationmark.icloud.fill"
+            default:
+                return "location.fill"
+            }
+        }
+
+        private var temperatureSummaryText: String {
+            if let weather = service.weather {
+                return "\(Int(weather.temperature.rounded()))°  \(weather.summary)"
+            }
+            switch service.availability {
+            case .idle, .requestingLocation:
+                return "위치 확인 중"
+            case .loading:
+                return "날씨 불러오는 중"
+            case .locationDenied:
+                return "위치 권한 필요"
+            case .failed:
+                return "날씨 확인 필요"
+            case .available:
+                return "날씨"
+            }
+        }
+
+        private var feelsLikeText: String? {
+            guard let weather = service.weather else { return nil }
+            return "체감 \(Int(weather.apparentTemperature.rounded()))°"
+        }
+
+        private var accessibilityText: String {
+            var parts = [temperatureSummaryText]
+            if let feelsLike = feelsLikeText { parts.append(feelsLike) }
+            if let locality = service.locationName, !locality.isEmpty { parts.append(locality) }
+            return parts.joined(separator: ", ")
+        }
     }
 }

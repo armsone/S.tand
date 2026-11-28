@@ -357,6 +357,7 @@ struct AppSettings: Codable, Equatable {
     var silhouetteIntensity = 0.05
     var clockScale = Self.defaultClockScale
     var clockFont = ClockFontChoice.tenada
+    var flipDigitFont = ClockFontChoice.tenada
     var displayTheme = StandDisplayTheme.color
     var portraitLayout = StandScreenLayout.portrait
     var landscapeLayout = StandScreenLayout.landscape
@@ -442,6 +443,7 @@ struct AppSettings: Codable, Equatable {
         silhouetteIntensity: Double = 0.05,
         clockScale: Double = AppSettings.defaultClockScale,
         clockFont: ClockFontChoice = .tenada,
+        flipDigitFont: ClockFontChoice? = nil,
         displayTheme: StandDisplayTheme = .color,
         portraitLayout: StandScreenLayout = .portrait,
         landscapeLayout: StandScreenLayout = .landscape,
@@ -471,6 +473,7 @@ struct AppSettings: Codable, Equatable {
         self.silhouetteIntensity = silhouetteIntensity
         self.clockScale = clockScale
         self.clockFont = clockFont
+        self.flipDigitFont = flipDigitFont ?? clockFont
         self.displayTheme = displayTheme
         self.portraitLayout = portraitLayout
         self.landscapeLayout = landscapeLayout
@@ -514,6 +517,7 @@ struct AppSettings: Codable, Equatable {
         case silhouetteIntensity
         case clockScale
         case clockFont
+        case flipDigitFont
         case displayTheme
         case portraitLayout
         case landscapeLayout
@@ -556,6 +560,10 @@ struct AppSettings: Codable, Equatable {
             ClockFontChoice.self,
             forKey: .clockFont
         ) ?? .tenada
+        flipDigitFont = try container.decodeIfPresent(
+            ClockFontChoice.self,
+            forKey: .flipDigitFont
+        ) ?? clockFont
         displayTheme = try container.decodeIfPresent(
             StandDisplayTheme.self,
             forKey: .displayTheme
@@ -651,6 +659,7 @@ struct AppSettings: Codable, Equatable {
         try container.encode(silhouetteIntensity, forKey: .silhouetteIntensity)
         try container.encode(clockScale, forKey: .clockScale)
         try container.encode(clockFont, forKey: .clockFont)
+        try container.encode(flipDigitFont, forKey: .flipDigitFont)
         try container.encode(displayTheme, forKey: .displayTheme)
         try container.encode(portraitLayout, forKey: .portraitLayout)
         try container.encode(landscapeLayout, forKey: .landscapeLayout)

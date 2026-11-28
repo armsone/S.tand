@@ -318,12 +318,24 @@ struct SettingsView: View {
             )
 
             NavigationLink {
-                ClockFontSelectionView(store: store, accent: accent)
+                ClockFontSelectionView(store: store, forLandscapeDigitsOnly: false, accent: accent)
             } label: {
                 SettingsNavigationRow(
                     title: "시계 글꼴",
                     value: store.value.clockFont.displayName,
                     systemImage: "textformat",
+                    accent: accent
+                )
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                ClockFontSelectionView(store: store, forLandscapeDigitsOnly: true, accent: accent)
+            } label: {
+                SettingsNavigationRow(
+                    title: "플립 시계 숫자 글꼴 (가로)",
+                    value: store.value.flipDigitFont.displayName,
+                    systemImage: "textformat.123",
                     accent: accent
                 )
             }
@@ -1875,8 +1887,13 @@ private struct AudioLevelMeter: View {
 
 private struct ClockFontSelectionView: View {
     @ObservedObject var store: SettingsStore
+    var forLandscapeDigitsOnly: Bool = false
     let accent: Color
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var selectedChoice: ClockFontChoice {
+        forLandscapeDigitsOnly ? store.value.flipDigitFont : store.value.clockFont
+    }
 
     private var columns: [GridItem] {
         Array(
@@ -1892,12 +1909,16 @@ private struct ClockFontSelectionView: View {
                 LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(ClockFontChoice.allCases) { choice in
                         Button {
-                            store.value.clockFont = choice
+                            if forLandscapeDigitsOnly {
+                                store.value.flipDigitFont = choice
+                            } else {
+                                store.value.clockFont = choice
+                            }
                             UISelectionFeedbackGenerator().selectionChanged()
                         } label: {
                             ClockFontGridTile(
                                 choice: choice,
-                                selected: store.value.clockFont == choice,
+                                selected: selectedChoice == choice,
                                 accent: accent
                             )
                         }
@@ -1907,7 +1928,7 @@ private struct ClockFontSelectionView: View {
                 .padding(14)
             }
         }
-        .navigationTitle("시계 글꼴")
+        .navigationTitle(forLandscapeDigitsOnly ? "플립 시계 숫자 글꼴 (가로)" : "시계 글꼴")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.black.opacity(0.86), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
