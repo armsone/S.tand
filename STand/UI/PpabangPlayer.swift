@@ -185,7 +185,7 @@ final class PpabangPlayerSession: NSObject, ObservableObject {
     // MARK: - 네이티브 명령
 
     /// 플레이어를 보이게 하고 선택한 채널을 불러온다. 이미 열려 있으면 채널만 바꾼다.
-    func start(category requested: PpabangCategory? = nil) {
+    func start(category requested: PpabangCategory? = nil, openPanel: Bool = true) {
         if let requested, requested != category {
             category = requested
             UserDefaults.standard.set(requested.rawValue, forKey: Self.categoryDefaultsKey)
@@ -204,7 +204,9 @@ final class PpabangPlayerSession: NSObject, ObservableObject {
         // 덮개를 대신 숨겨 cue된 첫 영상이 보이게 한다(`evaluateSite` 참고).
         pendingAutoplay = false
         isPresented = true
-        isPanelOpen = true
+        if openPanel {
+            isPanelOpen = true
+        }
         state = .loading
         if let webView {
             webView.load(URLRequest(url: category.url, timeoutInterval: 30))
@@ -916,20 +918,32 @@ struct PpabangFloatingPlayer: View {
 struct PpabangPlayerPanel: View {
     @ObservedObject var session: PpabangPlayerSession
     let accent: Color
+    var isLandscapeCompact: Bool = false
 
     var body: some View {
-        PpabangWebView(session: session)
-            .frame(width: PpabangPlayerPanelMetrics.minimumVideoSide, height: PpabangPlayerPanelMetrics.minimumVideoSide)
-            .clipShape(RoundedRectangle(cornerRadius: 7))
-            .accessibilityLabel("빠방 영상 플레이어")
-            .help(session.state.instructionText ?? session.state.statusText)
-        .padding(8)
-        .frame(width: PpabangPlayerPanelMetrics.width, height: PpabangPlayerPanelMetrics.height)
-        .background {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(LinearGradient(colors: [accent.opacity(0.72), accent.opacity(0.50)], startPoint: .top, endPoint: .bottom))
-                .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.6), lineWidth: 1) }
+        Group {
+            if isLandscapeCompact {
+                PpabangWebView(session: session)
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .accessibilityLabel("빠방 영상 플레이어")
+                    .help(session.state.instructionText ?? session.state.statusText)
+            } else {
+                PpabangWebView(session: session)
+                    .frame(width: PpabangPlayerPanelMetrics.minimumVideoSide, height: PpabangPlayerPanelMetrics.minimumVideoSide)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .accessibilityLabel("빠방 영상 플레이어")
+                    .help(session.state.instructionText ?? session.state.statusText)
+                .padding(8)
+                .frame(width: PpabangPlayerPanelMetrics.width, height: PpabangPlayerPanelMetrics.height)
+                .background {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(LinearGradient(colors: [accent.opacity(0.72), accent.opacity(0.50)], startPoint: .top, endPoint: .bottom))
+                        .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.6), lineWidth: 1) }
+                }
+            }
         }
         .foregroundStyle(.white.opacity(0.9))
     }

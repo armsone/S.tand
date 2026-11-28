@@ -644,6 +644,9 @@ struct RootView: View {
     @State private var musicChannelStripFrame = MusicChannelStripFramePreferenceKey.defaultValue
     @State private var ppabangPanelFrame = PpabangPanelFramePreferenceKey.defaultValue
     @State private var ppabangCardFrame = CGRect.zero
+    @AppStorage("phoneLandscapePpabangWidthRatio") private var phoneLandscapePpabangWidthRatio: Double = 0.46
+    @State private var phoneLandscapeSplitDragStartRatio: Double?
+    @State private var isPhoneLandscapeRadioSelected = false
     // Mac Catalyst 전용 카드 순서 편집 모드. 다른 플랫폼에서는 항상 false로 유지되어 동작에 영향을 주지 않습니다.
     @State private var isMusicStripReorderingCatalyst = false
     @State private var musicStripDraggingChannelID: String?
@@ -704,47 +707,57 @@ struct RootView: View {
                     let usesPhoneLandscapeSideControls = PhoneLandscapeSideControlsPolicy.isEnabled(
                         isPortrait: isPortrait
                     )
+                    let isPhoneLandscapeSplit = UIDevice.current.userInterfaceIdiom == .phone
+                        && !isPortrait
+                        && !usesMacPortraitPpabangLayout
 
-                    VStack(spacing: 0) {
-                        topBar(isPortrait: isPortrait)
-                            .padding(.horizontal, isPortrait ? 20 : 32)
-                        if usesPhoneLandscapeSideControls {
-                            HStack(spacing: StandControlLayoutMetrics.rowSpacing) {
-                                musicChannelStrip(isPortrait: isPortrait)
-                                    .frame(maxWidth: .infinity)
-                                if !ppabang.isPanelOpen {
-                                    phoneLandscapeSideControls()
+                    if isPhoneLandscapeSplit {
+                        phoneLandscapeHome(
+                            contentSize: contentSize,
+                            activeContentOpacity: activeContentOpacity
+                        )
+                    } else {
+                        VStack(spacing: 0) {
+                            topBar(isPortrait: isPortrait)
+                                .padding(.horizontal, isPortrait ? 20 : 32)
+                            if usesPhoneLandscapeSideControls {
+                                HStack(spacing: StandControlLayoutMetrics.rowSpacing) {
+                                    musicChannelStrip(isPortrait: isPortrait)
+                                        .frame(maxWidth: .infinity)
+                                    if !ppabang.isPanelOpen {
+                                        phoneLandscapeSideControls()
+                                    }
                                 }
-                            }
-                            .padding(.trailing, 32)
-                            .padding(.top, 8)
-                        } else {
-                            musicChannelStrip(isPortrait: isPortrait)
+                                .padding(.trailing, 32)
                                 .padding(.top, 8)
-                        }
-                        statusBanners
-                            .padding(.horizontal, isPortrait ? 20 : 32)
-                        Spacer(minLength: 0)
-                        if !usesPhoneLandscapeSideControls {
-                            bottomControls(
-                                isPortrait: isPortrait,
-                                availableWidth: max(
-                                    0,
-                                    contentSize.width - StandControlLayoutMetrics.rowSpacing * 2
+                            } else {
+                                musicChannelStrip(isPortrait: isPortrait)
+                                    .padding(.top, 8)
+                            }
+                            statusBanners
+                                .padding(.horizontal, isPortrait ? 20 : 32)
+                            Spacer(minLength: 0)
+                            if !usesPhoneLandscapeSideControls {
+                                bottomControls(
+                                    isPortrait: isPortrait,
+                                    availableWidth: max(
+                                        0,
+                                        contentSize.width - StandControlLayoutMetrics.rowSpacing * 2
+                                    )
                                 )
-                            )
-                            .padding(.horizontal, StandControlLayoutMetrics.rowSpacing)
+                                .padding(.horizontal, StandControlLayoutMetrics.rowSpacing)
+                            }
                         }
-                    }
-                    .padding(.top, isPortrait ? 18 : 20)
-                    .padding(.bottom, StandControlLayoutMetrics.bottomPadding(isPortrait: isPortrait))
-                    .opacity(didInitialize ? activeContentOpacity : 0)
-                    .zIndex(5)
-
-                    centerContent(isPortrait: isPortrait, canvasSize: contentSize)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.horizontal, isPortrait ? 20 : 32)
+                        .padding(.top, isPortrait ? 18 : 20)
+                        .padding(.bottom, StandControlLayoutMetrics.bottomPadding(isPortrait: isPortrait))
                         .opacity(didInitialize ? activeContentOpacity : 0)
+                        .zIndex(5)
+
+                        centerContent(isPortrait: isPortrait, canvasSize: contentSize)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(.horizontal, isPortrait ? 20 : 32)
+                            .opacity(didInitialize ? activeContentOpacity : 0)
+                    }
 
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
@@ -784,25 +797,37 @@ struct RootView: View {
                 }
 
                 if isEditingScreen {
-                    ScreenEditorView(
-                        layout: $editingLayout,
-                        isPortrait: editingIsPortrait,
-                        weather: weather,
-                        clockFont: Binding(
-                            get: { settings.value.clockFont },
-                            set: { settings.value.clockFont = $0 }
-                        ),
-                        hourMode: .twelve,
-                        batteryText: silhouetteBatteryText,
-                        batterySystemImage: model.batteryStatus.systemImage,
-                        onReset: {
-                            editingLayout = HomeEditorResetPolicy.panels(
-                                in: editingLayout,
-                                isPortrait: editingIsPortrait
-                            )
-                        },
-                        onSave: saveScreenLayout
-                    )
+                    let isPhoneLandscapeEditor = UIDevice.current.userInterfaceIdiom == .phone
+                        && !editingIsPortrait
+                        && !usesMacPortraitPpabangLayout
+                    let clampedRatio = min(max(phoneLandscapePpabangWidthRatio, 0.28), 0.72)
+                    let rightEditorWidth = max(0, (contentSize.width - 14) * (1 - clampedRatio))
+
+                    HStack(spacing: 0) {
+                        if isPhoneLandscapeEditor {
+                            Spacer(minLength: 0)
+                        }
+                        ScreenEditorView(
+                            layout: $editingLayout,
+                            isPortrait: editingIsPortrait,
+                            weather: weather,
+                            clockFont: Binding(
+                                get: { settings.value.clockFont },
+                                set: { settings.value.clockFont = $0 }
+                            ),
+                            hourMode: .twelve,
+                            batteryText: silhouetteBatteryText,
+                            batterySystemImage: model.batteryStatus.systemImage,
+                            onReset: {
+                                editingLayout = HomeEditorResetPolicy.panels(
+                                    in: editingLayout,
+                                    isPortrait: editingIsPortrait
+                                )
+                            },
+                            onSave: saveScreenLayout
+                        )
+                        .frame(width: isPhoneLandscapeEditor ? rightEditorWidth : nil)
+                    }
                     .transition(.opacity)
                     .zIndex(20)
                 }
@@ -877,7 +902,10 @@ struct RootView: View {
         .simultaneousGesture(clockMagnificationGesture)
         .persistentSystemOverlays(.hidden)
         .overlay {
-            if ppabang.isPanelOpen && !currentIsPortrait && !usesMacPortraitPpabangLayout {
+            if ppabang.isPanelOpen
+                && !currentIsPortrait
+                && !usesMacPortraitPpabangLayout
+                && UIDevice.current.userInterfaceIdiom != .phone {
                 PpabangFloatingPlayer(
                     session: ppabang,
                     accent: settings.value.displayTheme.accentColor,
@@ -1446,10 +1474,11 @@ struct RootView: View {
 
     /// 홈 음악 스트립 바로 아래에 보이는 빠방 플레이어. 영상은 항상 노출되고,
     /// 정지·다른 음원 시작·앱 비활성·모달 표시·편집 진입 시 닫히면서 웹뷰가 해제된다.
-    private func ppabangPlayerPanel(isPortrait: Bool) -> some View {
+    private func ppabangPlayerPanel(isPortrait: Bool, isLandscapeCompact: Bool = false) -> some View {
         PpabangPlayerPanel(
             session: ppabang,
-            accent: settings.value.displayTheme.accentColor
+            accent: settings.value.displayTheme.accentColor,
+            isLandscapeCompact: isLandscapeCompact
         )
         .onDisappear {
             ppabangPanelFrame = .null
@@ -1458,12 +1487,13 @@ struct RootView: View {
 
     /// 미니플레이어가 보일 때 잠소리·설정 카드 자리를 대신하는 빠방 재생 조작.
     /// 재생(재생/일시정지)·다음·카테고리를 기존 공용 카드와 같은 크기로 배치한다.
-    private func ppabangMiniPlayerControls(size: CGSize) -> some View {
+    private func ppabangMiniPlayerControls(size: CGSize, isHorizontal: Bool = false) -> some View {
         PpabangMiniPlayerControls(
             state: ppabang.state,
             category: ppabang.category,
             categories: ppabang.categories,
             size: size,
+            isHorizontal: isHorizontal,
             onToggle: model.toggleMiniPpabangPlayback,
             onNext: model.skipToNextPpabangTrack,
             onRefreshCategories: model.ppabang.refreshCategories,
@@ -1709,8 +1739,12 @@ struct RootView: View {
                 }
             }
             .first
+        let isPhoneLandscape = UIDevice.current.userInterfaceIdiom == .phone
+            && !currentIsPortrait
+            && !usesMacPortraitPpabangLayout
         // 빠방은 저장 설정을 건드리지 않는 추가 카드로 스트립 맨 앞에 둔다.
-        return [.ppabang] + (firstRadioChannel.map { [$0] } ?? [])
+        // 폰 가로 분할 화면에서는 왼쪽에 실제 플레이어가 항상 있으므로 오른쪽 중복 카드는 제외한다.
+        return (isPhoneLandscape ? [] : [.ppabang]) + (firstRadioChannel.map { [$0] } ?? [])
     }
 
     private var internetRadioEditorIdentity: String {
@@ -2049,9 +2083,10 @@ struct RootView: View {
         }
     }
 
-    private func phoneLandscapeSideControls() -> some View {
-        HStack(spacing: HomeSharedControlMetrics.spacing) {
-            ForEach(visibleControlOrder(isPortrait: false)) { kind in
+    private func phoneLandscapeSideControls(excludesBoyiso: Bool = false) -> some View {
+        let kinds = visibleControlOrder(isPortrait: false).filter { !excludesBoyiso || $0 != .boyiso }
+        return HStack(spacing: HomeSharedControlMetrics.spacing) {
+            ForEach(kinds) { kind in
                 bottomControl(
                     for: kind,
                     size: HomeSharedControlMetrics.size(isPhoneLandscape: true)
@@ -2957,6 +2992,7 @@ struct PpabangMiniPlayerControls: View {
     let category: PpabangCategory
     let categories: [PpabangCategory]
     let size: CGSize
+    var isHorizontal: Bool = false
     let onToggle: () -> Void
     let onNext: () -> Void
     let onRefreshCategories: () -> Void
@@ -2979,44 +3015,99 @@ struct PpabangMiniPlayerControls: View {
     }
 
     var body: some View {
-        VStack(spacing: HomeSharedControlMetrics.spacing) {
-            HomeSharedControlIconOnlyCard(
-                accessibilityLabel: "재생",
-                accessibilityValue: isOpen ? "일시정지" : "재생",
-                size: size,
-                hint: "빠방 재생을 켜고 끕니다",
-                icon: { HomeSharedControlSymbolIcon(systemImage: isOpen ? "pause.fill" : "play.fill").scaleEffect(playbackIconScale) }
-            ) {
-                onToggle()
-            }
+        Group {
+            if isHorizontal {
+                HStack(spacing: HomeSharedControlMetrics.spacing) {
+                    Button(action: onToggle) {
+                        Image(systemName: isOpen ? "pause.fill" : "play.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("재생")
+                    .accessibilityValue(isOpen ? "일시정지" : "재생")
+                    .accessibilityHint("빠방 재생을 켜고 끕니다")
 
-            HomeSharedControlIconOnlyCard(
-                accessibilityLabel: "다음",
-                accessibilityValue: "다음 곡",
-                size: size,
-                hint: "빠방 다음 곡으로 넘어갑니다",
-                icon: { HomeSharedControlSymbolIcon(systemImage: "forward.fill").scaleEffect(playbackIconScale) }
-            ) {
-                onNext()
-            }
+                    Button(action: onNext) {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("다음")
+                    .accessibilityValue("다음 곡")
+                    .accessibilityHint("빠방 다음 곡으로 넘어갑니다")
 
-            HomeSharedControlIconLabelCard(
-                accessibilityLabel: "카테고리",
-                accessibilityValue: category.displayName,
-                size: size,
-                label: category.displayName,
-                hint: "빠방 재생목록을 고릅니다",
-                icon: {
-                    Text(PpabangCategoryPicker.icon(for: category))
-                        #if targetEnvironment(macCatalyst)
-                        .font(.system(size: 45))
-                        #else
-                        .font(.system(size: 18))
-                        #endif
+                    Button {
+                        onRefreshCategories()
+                        showsCategoryPicker = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(PpabangCategoryPicker.icon(for: category))
+                                .font(.system(size: 15))
+                            Text(category.displayName)
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(.white.opacity(0.9))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("카테고리")
+                    .accessibilityValue(category.displayName)
+                    .accessibilityHint("빠방 재생목록을 고릅니다")
                 }
-            ) {
-                onRefreshCategories()
-                showsCategoryPicker = true
+            } else {
+                VStack(spacing: HomeSharedControlMetrics.spacing) {
+                    HomeSharedControlIconOnlyCard(
+                        accessibilityLabel: "재생",
+                        accessibilityValue: isOpen ? "일시정지" : "재생",
+                        size: size,
+                        hint: "빠방 재생을 켜고 끕니다",
+                        icon: { HomeSharedControlSymbolIcon(systemImage: isOpen ? "pause.fill" : "play.fill").scaleEffect(playbackIconScale) }
+                    ) {
+                        onToggle()
+                    }
+
+                    HomeSharedControlIconOnlyCard(
+                        accessibilityLabel: "다음",
+                        accessibilityValue: "다음 곡",
+                        size: size,
+                        hint: "빠방 다음 곡으로 넘어갑니다",
+                        icon: { HomeSharedControlSymbolIcon(systemImage: "forward.fill").scaleEffect(playbackIconScale) }
+                    ) {
+                        onNext()
+                    }
+
+                    HomeSharedControlIconLabelCard(
+                        accessibilityLabel: "카테고리",
+                        accessibilityValue: category.displayName,
+                        size: size,
+                        label: category.displayName,
+                        hint: "빠방 재생목록을 고릅니다",
+                        icon: {
+                            Text(PpabangCategoryPicker.icon(for: category))
+                                #if targetEnvironment(macCatalyst)
+                                .font(.system(size: 45))
+                                #else
+                                .font(.system(size: 18))
+                                #endif
+                        }
+                    ) {
+                        onRefreshCategories()
+                        showsCategoryPicker = true
+                    }
+                }
             }
         }
         #if targetEnvironment(macCatalyst)
@@ -5855,5 +5946,290 @@ private struct BoyisoGreetingOverlay: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind.accessibilityLabel(sender: sender))
         .allowsHitTesting(false)
+    }
+}
+
+private extension RootView {
+    var landscapeRadioChannel: InternetRadioConfiguration? {
+        if let activeID = radio.activeChannelID,
+           let activeChannel = settings.value.internetRadioChannels.first(where: { $0.id == activeID }) {
+            return activeChannel
+        }
+        return settings.value.internetRadio
+    }
+
+    func landscapeRadioStatusText(isPlayingThis: Bool) -> String {
+        switch radio.state {
+        case .idle:
+            return "정지됨"
+        case .loading:
+            return "연결 중..."
+        case .playing:
+            return isPlayingThis ? "재생 중" : "정지됨"
+        case .reconnecting(let attempt):
+            return "재연결 중 (\(attempt))"
+        case .failed(let message):
+            return message.isEmpty ? "재생 실패" : message
+        }
+    }
+
+    @ViewBuilder
+    func phoneLandscapeRadioPanel(selectedRadio: InternetRadioConfiguration) -> some View {
+        let isPlayingThis = radio.state.isActive && radio.activeChannelID == selectedRadio.id
+        VStack(spacing: 10) {
+            Text(selectedRadio.displayName)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Text(landscapeRadioStatusText(isPlayingThis: isPlayingThis))
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.68))
+            HStack(spacing: 10) {
+                Button {
+                    model.toggleInternetRadioPlayback(channelID: selectedRadio.id)
+                } label: {
+                    Label(isPlayingThis ? "정지" : "재생", systemImage: isPlayingThis ? "stop.fill" : "play.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(settings.value.displayTheme.accentColor, in: Capsule())
+                        .foregroundStyle(.black)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    presentedSheet = .internetRadioChannels
+                } label: {
+                    Label("채널편집", systemImage: "slider.horizontal.3")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.14), in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(12)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    @ViewBuilder
+    func phoneLandscapeSourceSwitcher() -> some View {
+        HStack(spacing: 8) {
+            Button {
+                isPhoneLandscapeRadioSelected = false
+                model.stopInternetRadioPlayback()
+                if !ppabang.isPresented {
+                    model.startPpabangPlayback()
+                    model.requestPpabangPlay()
+                } else if ppabang.state != .playing && ppabang.state != .buffering && ppabang.state != .requested {
+                    model.requestPpabangPlay()
+                }
+            } label: {
+                Text("빠방넷")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 32)
+                    .background(
+                        !isPhoneLandscapeRadioSelected
+                            ? settings.value.displayTheme.accentColor.opacity(0.28)
+                            : Color.white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(
+                                !isPhoneLandscapeRadioSelected
+                                    ? settings.value.displayTheme.accentColor
+                                    : Color.white.opacity(0.14),
+                                lineWidth: 1
+                            )
+                    }
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                if let target = landscapeRadioChannel {
+                    model.stopPpabangPlayback()
+                    isPhoneLandscapeRadioSelected = true
+                    if !(radio.state.isActive && radio.activeChannelID == target.id) {
+                        model.playInternetRadio(channelID: target.id)
+                    }
+                } else {
+                    radioEditorChannelID = nil
+                    presentedSheet = .internetRadio
+                }
+            } label: {
+                Text("라디오")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 32)
+                    .background(
+                        isPhoneLandscapeRadioSelected
+                            ? settings.value.displayTheme.accentColor.opacity(0.28)
+                            : Color.white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(
+                                isPhoneLandscapeRadioSelected
+                                    ? settings.value.displayTheme.accentColor
+                                    : Color.white.opacity(0.14),
+                                lineWidth: 1
+                            )
+                    }
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private extension RootView {
+    func phoneLandscapeHome(contentSize: CGSize, activeContentOpacity: Double) -> some View {
+        let clampedRatio = min(max(phoneLandscapePpabangWidthRatio, 0.28), 0.72)
+        let dividerWidth: CGFloat = 14
+        let availableSplitWidth = max(0, contentSize.width - dividerWidth)
+        let leftPaneWidth = availableSplitWidth * clampedRatio
+        let rightPaneWidth = max(0, availableSplitWidth - leftPaneWidth)
+
+        return VStack(spacing: 4) {
+            topBar(isPortrait: false)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .opacity(didInitialize ? activeContentOpacity : 0)
+
+            HStack(spacing: 0) {
+                phoneLandscapeLeftCard(width: leftPaneWidth)
+                phoneLandscapeSplitDivider(
+                    dividerWidth: dividerWidth,
+                    availableSplitWidth: availableSplitWidth,
+                    clampedRatio: clampedRatio
+                )
+                phoneLandscapeRightColumn(
+                    width: rightPaneWidth,
+                    contentHeight: contentSize.height,
+                    activeContentOpacity: activeContentOpacity
+                )
+            }
+        }
+        .zIndex(5)
+        .onAppear {
+            if radio.state.isActive {
+                isPhoneLandscapeRadioSelected = true
+            } else {
+                isPhoneLandscapeRadioSelected = false
+                if !ppabang.isPresented {
+                    model.startPpabangPlayback()
+                    model.requestPpabangPlay()
+                } else if ppabang.state != .playing && ppabang.state != .buffering && ppabang.state != .requested {
+                    model.requestPpabangPlay()
+                }
+            }
+        }
+    }
+
+    func phoneLandscapeLeftCard(width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+
+            VStack(spacing: 6) {
+                if isPhoneLandscapeRadioSelected,
+                   let selectedRadio = landscapeRadioChannel {
+                    phoneLandscapeRadioPanel(selectedRadio: selectedRadio)
+                } else {
+                    ppabangPlayerPanel(isPortrait: false, isLandscapeCompact: true)
+                        .reportingPpabangPanelFrame()
+
+                    ppabangMiniPlayerControls(
+                        size: HomeSharedControlMetrics.size(isPhoneLandscape: true),
+                        isHorizontal: true
+                    )
+                    .reportingPpabangPanelFrame()
+                }
+
+                phoneLandscapeSourceSwitcher()
+            }
+            .padding(8)
+            .background(
+                Color(white: 0.09).opacity(0.92),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(settings.value.displayTheme.accentColor.opacity(0.45), lineWidth: 1)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 4)
+        .padding(.vertical, 6)
+        .frame(width: width)
+        .onPreferenceChange(PpabangPanelFramePreferenceKey.self) {
+            ppabangPanelFrame = $0
+        }
+    }
+
+    func phoneLandscapeSplitDivider(
+        dividerWidth: CGFloat,
+        availableSplitWidth: CGFloat,
+        clampedRatio: Double
+    ) -> some View {
+        Rectangle()
+            .fill(Color.clear)
+            .frame(width: dividerWidth)
+            .overlay {
+                Capsule()
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: 4, height: 44)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { value in
+                        let startRatio = phoneLandscapeSplitDragStartRatio ?? clampedRatio
+                        if phoneLandscapeSplitDragStartRatio == nil {
+                            phoneLandscapeSplitDragStartRatio = startRatio
+                        }
+                        guard availableSplitWidth > 0 else { return }
+                        let deltaRatio = Double(value.translation.width / availableSplitWidth)
+                        phoneLandscapePpabangWidthRatio = min(max(startRatio + deltaRatio, 0.28), 0.72)
+                    }
+                    .onEnded { _ in
+                        phoneLandscapeSplitDragStartRatio = nil
+                    }
+            )
+            .accessibilityLabel("빠방 플레이어 폭 조절")
+            .accessibilityValue("\(Int((clampedRatio * 100).rounded()))%")
+    }
+
+    func phoneLandscapeRightColumn(
+        width: CGFloat,
+        contentHeight: CGFloat,
+        activeContentOpacity: Double
+    ) -> some View {
+        VStack(spacing: 0) {
+            phoneLandscapeSideControls(excludesBoyiso: true)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 4)
+
+            statusBanners
+                .padding(.horizontal, 12)
+
+            centerContent(
+                isPortrait: false,
+                canvasSize: CGSize(width: width, height: max(0, contentHeight - 120))
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, StandControlLayoutMetrics.bottomPadding(isPortrait: false))
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        .opacity(didInitialize ? activeContentOpacity : 0)
     }
 }

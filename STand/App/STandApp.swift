@@ -5,9 +5,7 @@ import WidgetKit
 final class OrientationController {
     static let shared = OrientationController()
 
-    let supportedMask: UIInterfaceOrientationMask = {
-        UIDevice.current.userInterfaceIdiom == .phone ? .portrait : .allButUpsideDown
-    }()
+    let supportedMask: UIInterfaceOrientationMask = .allButUpsideDown
 
     private init() {}
 
