@@ -32,7 +32,7 @@ final class OrientationController {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    private static let circularGlyphReloadKey = "didReloadCircularWidgetGlyphV3"
+    private static let circularGlyphReloadKey = "didReloadCircularWidgetGlyphV4"
 
     func application(
         _ application: UIApplication,

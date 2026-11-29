@@ -28,19 +28,30 @@ struct STandLaunchWidgetView: View {
     }
 
     private var accessoryIcon: some View {
-        ZStack {
-            AccessoryWidgetBackground()
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            ZStack {
+                // Outer ring matching standard Lock Screen circular widget (1.35pt single border)
+                Circle()
+                    .strokeBorder(Color.primary, lineWidth: 1.35)
 
-            // Lock Screen accessory widgets are rendered in vibrant mode.
-            // This dedicated asset has a transparent canvas and preserves the
-            // app icon's desk-object silhouette as a WidgetKit-safe template glyph.
-            Image("STandWidgetGlyph")
-                .resizable()
-                .renderingMode(.template)
-                .scaledToFit()
-                .foregroundStyle(.white)
-                .widgetAccentable()
-                .unredacted()
+                // STandWidgetGlyph has its own outer double ring.
+                // Scale glyph and mask with normalized radius ~0.44 to remove the asset's outer ring,
+                // leaving only the center stand symbol cleanly centered.
+                Image("STandWidgetGlyph")
+                    .resizable()
+                    .renderingMode(.template)
+                    .scaledToFit()
+                    .mask(
+                        Circle()
+                            .size(width: side * 0.88, height: side * 0.88)
+                            .offset(x: side * 0.06, y: side * 0.06)
+                    )
+                    .frame(width: side, height: side)
+                    .widgetAccentable()
+                    .unredacted()
+            }
+            .frame(width: side, height: side, alignment: .center)
         }
         .unredacted()
         .accessibilityLabel("S.tand 열기")
