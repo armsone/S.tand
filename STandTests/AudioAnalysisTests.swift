@@ -2236,6 +2236,196 @@ final class AudioAnalysisTests: XCTestCase {
         )
     }
 
+    /// 매이트 진입 후 화들짝 반응까지의 예열 시간은 원래 계약(1분)이다. 다른
+    /// 기능을 손보다가 이 상수가 조용히 바뀌면(예: 2분) 손가락 스냅 같은
+    /// 실제 자극에 반응하지 못하는 회귀가 재현된다.
+    func testStartleActivationDelayMatchesOneMinuteContract() {
+        XCTAssertEqual(StartleActivationPolicy.delay, 60)
+    }
+
+    /// 홈 화면의 감시 상태 문구는 매이트 모드 여부 같은 낙관적인 세션 상태가
+    /// 아니라 실제 오디오 캡처 상태·권한·중단 사유에서 그대로 유도되어야 한다.
+    func testSoundMonitoringStatusReflectsActualAudioStateNotOptimisticSessionState() {
+        XCTAssertEqual(
+            SoundMonitoringStatusPolicy.status(
+                isNightSessionActive: true,
+                environmentDisplayMode: .sleeping,
+                soundSensingEnabled: true,
+                isSuspended: false,
+                audioState: .monitoring,
+                microphoneAccess: .granted,
+                isWritingClip: false,
+                noiseCalibrationProgress: 1
+            ),
+            .monitoring
+        )
+        // 매이트 모드이고 소리 감지가 켜져 있어도, 실제 엔진이 아직 감시 중이
+        // 아니라면(starting/stopped) 감시 중이라고 낙관적으로 말해서는 안 된다.
+        XCTAssertEqual(
+            SoundMonitoringStatusPolicy.status(
+                isNightSessionActive: true,
+                environmentDisplayMode: .sleeping,
+                soundSensingEnabled: true,
+                isSuspended: false,
+                audioState: .starting,
+                microphoneAccess: .granted,
+                isWritingClip: false,
+                noiseCalibrationProgress: 0
+            ),
+            .learningRoomSound
+        )
+        // 캘리브레이션이 끝나지 않았다면 monitoring 상태라도 아직 익히는 중임을 알려야 한다.
+        XCTAssertEqual(
+            SoundMonitoringStatusPolicy.status(
+                isNightSessionActive: true,
+                environmentDisplayMode: .sleeping,
+                soundSensingEnabled: true,
+                isSuspended: false,
+                audioState: .monitoring,
+                microphoneAccess: .granted,
+                isWritingClip: false,
+                noiseCalibrationProgress: 0.5
+            ),
+            .learningRoomSound
+        )
+        XCTAssertEqual(
+            SoundMonitoringStatusPolicy.status(
+                isNightSessionActive: true,
+                environmentDisplayMode: .sleeping,
+                soundSensingEnabled: true,
+                isSuspended: false,
+                audioState: .monitoring,
+                microphoneAccess: .denied,
+                isWritingClip: false,
+                noiseCalibrationProgress: 1
+            ),
+            .microphonePermissionNeeded
+        )
+        XCTAssertEqual(
+            SoundMonitoringStatusPolicy.status(
+                isNightSessionActive: true,
+                environmentDisplayMode: .sleeping,
+                soundSensingEnabled: true,
+                isSuspended: true,
+                audioState: .monitoring,
+                microphoneAccess: .granted,
+                isWritingClip: false,
+                noiseCalibrationProgress: 1
+            ),
+            .suspended
+        )
+        XCTAssertEqual(
+            SoundMonitoringStatusPolicy.status(
+                isNightSessionActive: true,
+                environmentDisplayMode: .sleeping,
+                soundSensingEnabled: true,
+                isSuspended: false,
+                audioState: .monitoring,
+                microphoneAccess: .granted,
+                isWritingClip: true,
+                noiseCalibrationProgress: 1
+            ),
+            .savingSound
+        )
+        XCTAssertEqual(
+            SoundMonitoringStatusPolicy.status(
+                isNightSessionActive: true,
+                environmentDisplayMode: .sleeping,
+                soundSensingEnabled: true,
+                isSuspended: false,
+                audioState: .failed("boom"),
+                microphoneAccess: .granted,
+                isWritingClip: false,
+                noiseCalibrationProgress: 0
+            ),
+            .failedToStart("boom")
+        )
+        XCTAssertEqual(
+            SoundMonitoringStatusPolicy.status(
+                isNightSessionActive: false,
+                environmentDisplayMode: .sleeping,
+                soundSensingEnabled: true,
+                isSuspended: false,
+                audioState: .monitoring,
+                microphoneAccess: .granted,
+                isWritingClip: false,
+                noiseCalibrationProgress: 1
+            ),
+            .inactive
+        )
+    }
+
+    /// 화면 잠금·백그라운드 전환 순간에도, 마이크 권한이 없거나 이미 중단된
+    /// 감시는 이어갈 수 없다는 실제 재개 가능성을 반영해야 한다.
+    func testBackgroundMonitoringRequiresActuallyResumableAudioState() {
+        XCTAssertTrue(BackgroundMonitoringPolicy.shouldKeepMotionMonitoring(
+            backgroundModeEnabled: true,
+            isNightSessionActive: true,
+            environmentDisplayMode: .sleeping
+        ))
+        XCTAssertFalse(BackgroundMonitoringPolicy.shouldKeepMotionMonitoring(
+            backgroundModeEnabled: false,
+            isNightSessionActive: true,
+            environmentDisplayMode: .sleeping
+        ))
+        XCTAssertTrue(BackgroundMonitoringPolicy.shouldKeepAudioMonitoring(
+            environmentDisplayMode: .sleeping,
+            soundSensingEnabled: true,
+            isSuspended: false,
+            microphoneAccess: .granted
+        ))
+        XCTAssertFalse(BackgroundMonitoringPolicy.shouldKeepAudioMonitoring(
+            environmentDisplayMode: .sleeping,
+            soundSensingEnabled: true,
+            isSuspended: false,
+            microphoneAccess: .denied
+        ))
+        XCTAssertFalse(BackgroundMonitoringPolicy.shouldKeepAudioMonitoring(
+            environmentDisplayMode: .sleeping,
+            soundSensingEnabled: true,
+            isSuspended: true,
+            microphoneAccess: .granted
+        ))
+        XCTAssertFalse(BackgroundMonitoringPolicy.shouldKeepAudioMonitoring(
+            environmentDisplayMode: .stand,
+            soundSensingEnabled: true,
+            isSuspended: false,
+            microphoneAccess: .granted
+        ))
+    }
+
+    /// 매이트 진입 예열(60초)이 끝나고 소음 캘리브레이션(60초)도 마친 뒤에만
+    /// 손가락 스냅 같은 자극이 화들짝 반응으로 이어질 자격을 갖는다. 전체
+    /// 체인이 하나로 이어지는지 확인한다.
+    func testQualifiedClapReachesStartleEligibilityOnlyAfterWarmupAndCalibration() {
+        let enteredAt: TimeInterval = 0
+        var tracker = AdaptiveNoiseFloorTracker()
+        var detector = AudioEventDetector(
+            configuration: AudioDetectorConfiguration(soundThresholdDB: -50)
+        )
+
+        // 캘리브레이션이 끝나기 전에는 예열이 끝났어도 반응 자격이 없다.
+        let earlyState = tracker.observe(rmsDB: -60, duration: 10)
+        XCTAssertFalse(AudioCalibrationPolicy.canReact(earlyState))
+        XCTAssertFalse(StartleActivationPolicy.canActivate(
+            mateModeEnteredAt: enteredAt,
+            now: enteredAt + 10
+        ))
+
+        // 예열과 캘리브레이션이 모두 끝난 뒤, 정상적인 박수(급격한 상승 +
+        // 날카로운 피크)는 화들짝 자격을 갖춘 클랩으로 검출되어야 한다.
+        let calibratedState = tracker.observe(rmsDB: -60, duration: 60)
+        XCTAssertTrue(AudioCalibrationPolicy.canReact(calibratedState))
+        XCTAssertTrue(StartleActivationPolicy.canActivate(
+            mateModeEnteredAt: enteredAt,
+            now: enteredAt + StartleActivationPolicy.delay
+        ))
+
+        _ = detector.analyze(rmsDB: -60, peakDB: -60, bufferDuration: 0.02, now: 100)
+        let clap = detector.analyze(rmsDB: -30, peakDB: -10, bufferDuration: 0.02, now: 100.02)
+        XCTAssertTrue(clap.clapDetected)
+    }
+
     func testSleepCareMonitoringRunsOnlyInSleepingMode() {
         XCTAssertTrue(
             SleepCareMonitoringPolicy.shouldMonitor(
@@ -2577,6 +2767,93 @@ final class AudioAnalysisTests: XCTestCase {
         ))
     }
 
+    /// 매이트에 머무는 동안 계속되는 어둠 샘플은 앱이 그리는 밝기를 0까지
+    /// 단계적으로 계속 낮춰야 하며, 진입 시점 값(예: 50%)에서 멈춰서는 안 된다.
+    func testContinuedDarkMateReadingsProgressBrightnessToZero() {
+        var level = 0.5
+        var iterations = 0
+        while level > 0, iterations < 20 {
+            let reading = AmbientBrightnessReading(
+                value: 0,
+                measuredAt: Date(),
+                cameraPosition: .front
+            )
+            guard let next = MateAmbientDarknessDimmingPolicy.nextIntensity(
+                current: level,
+                reading: reading,
+                displayMode: .sleeping,
+                modePreference: .automatic
+            ) else { break }
+            XCTAssertLessThan(next, level)
+            level = next
+            iterations += 1
+        }
+        XCTAssertEqual(level, 0)
+        XCTAssertLessThan(iterations, 20)
+    }
+
+    func testAmbientDarknessDimmingStopsWhenReadingIsNotDark() {
+        let brightReading = AmbientBrightnessReading(
+            value: AmbientCameraModePolicy.brightThreshold,
+            measuredAt: Date(),
+            cameraPosition: .front
+        )
+        XCTAssertNil(MateAmbientDarknessDimmingPolicy.nextIntensity(
+            current: 0.5,
+            reading: brightReading,
+            displayMode: .sleeping,
+            modePreference: .automatic
+        ))
+    }
+
+    func testAmbientDarknessDimmingStopsExactlyAtZero() {
+        let darkReading = AmbientBrightnessReading(
+            value: 0,
+            measuredAt: Date(),
+            cameraPosition: .front
+        )
+        XCTAssertNil(MateAmbientDarknessDimmingPolicy.nextIntensity(
+            current: 0,
+            reading: darkReading,
+            displayMode: .sleeping,
+            modePreference: .automatic
+        ))
+    }
+
+    /// 오브제로 고정되어 있거나 수동으로 매이트 고정을 선택한 상태에서는
+    /// 카메라 샘플이 있어도 자동 어둠-감쇠가 동작해서는 안 된다.
+    func testAmbientDarknessDimmingDoesNotRunInIneligibleStates() {
+        let darkReading = AmbientBrightnessReading(
+            value: 0,
+            measuredAt: Date(),
+            cameraPosition: .front
+        )
+        XCTAssertFalse(MateAmbientDarknessDimmingPolicy.isEligible(
+            displayMode: .stand,
+            modePreference: .automatic
+        ))
+        XCTAssertNil(MateAmbientDarknessDimmingPolicy.nextIntensity(
+            current: 0.5,
+            reading: darkReading,
+            displayMode: .stand,
+            modePreference: .automatic
+        ))
+        XCTAssertFalse(MateAmbientDarknessDimmingPolicy.isEligible(
+            displayMode: .sleeping,
+            modePreference: .mate
+        ))
+        XCTAssertNil(MateAmbientDarknessDimmingPolicy.nextIntensity(
+            current: 0.5,
+            reading: darkReading,
+            displayMode: .sleeping,
+            modePreference: .mate
+        ))
+        XCTAssertFalse(MateAmbientDarknessDimmingPolicy.isEligible(
+            displayMode: .sleeping,
+            modePreference: .object
+        ))
+    }
+
     func testHalfScreenVerticalDragCoversTheFullSystemBrightnessRange() {
         XCTAssertEqual(SimplifiedBrightnessModePolicy.verticalDragTravelRatio, 0.5)
         XCTAssertEqual(
@@ -2624,6 +2901,70 @@ final class AudioAnalysisTests: XCTestCase {
             isAdjustingBrightness: false,
             modePreference: .automatic
         ))
+    }
+
+    func testAutomaticBrightnessPollingOnlyRunsWhileForegroundAutomaticAndUnobstructed() {
+        XCTAssertTrue(AutomaticBrightnessPollingPolicy.shouldPoll(
+            isSessionActive: true,
+            isForeground: true,
+            modePreference: .automatic,
+            isAdjustingBrightness: false,
+            isFaceDown: false
+        ))
+        XCTAssertFalse(AutomaticBrightnessPollingPolicy.shouldPoll(
+            isSessionActive: false,
+            isForeground: true,
+            modePreference: .automatic,
+            isAdjustingBrightness: false,
+            isFaceDown: false
+        ))
+        XCTAssertFalse(AutomaticBrightnessPollingPolicy.shouldPoll(
+            isSessionActive: true,
+            isForeground: false,
+            modePreference: .automatic,
+            isAdjustingBrightness: false,
+            isFaceDown: false
+        ))
+        XCTAssertFalse(AutomaticBrightnessPollingPolicy.shouldPoll(
+            isSessionActive: true,
+            isForeground: true,
+            modePreference: .object,
+            isAdjustingBrightness: false,
+            isFaceDown: false
+        ))
+        XCTAssertFalse(AutomaticBrightnessPollingPolicy.shouldPoll(
+            isSessionActive: true,
+            isForeground: true,
+            modePreference: .mate,
+            isAdjustingBrightness: false,
+            isFaceDown: false
+        ))
+        XCTAssertFalse(AutomaticBrightnessPollingPolicy.shouldPoll(
+            isSessionActive: true,
+            isForeground: true,
+            modePreference: .automatic,
+            isAdjustingBrightness: true,
+            isFaceDown: false
+        ))
+        XCTAssertFalse(AutomaticBrightnessPollingPolicy.shouldPoll(
+            isSessionActive: true,
+            isForeground: true,
+            modePreference: .automatic,
+            isAdjustingBrightness: false,
+            isFaceDown: true
+        ))
+    }
+
+    /// 오브제→매이트 확인 지연(20초)과 폴링 주기를 더해도 어둠이 시스템
+    /// 밝기에 반영된 뒤 1분 안에는 반드시 전환이 확정되어야 한다.
+    func testAutomaticBrightnessPollingIntervalGuaranteesTransitionWithinOneMinute() {
+        let worstCaseObjectToMate = AutomaticBrightnessPollingPolicy.interval.components.seconds
+            + Int64(AutomaticModeTransitionPolicy.objectToMateDelay)
+        XCTAssertLessThanOrEqual(worstCaseObjectToMate, 60)
+
+        let worstCaseMateToObject = AutomaticBrightnessPollingPolicy.interval.components.seconds
+            + Int64(AutomaticModeTransitionPolicy.mateToObjectDelay)
+        XCTAssertLessThanOrEqual(worstCaseMateToObject, 60)
     }
 
     func testMateLockIsOnlyVisibleWhileFixedInMateOutsideStartle() {
