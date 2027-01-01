@@ -564,10 +564,16 @@ struct AppSettings: Codable, Equatable {
             ClockFontChoice.self,
             forKey: .flipDigitFont
         ) ?? clockFont
-        displayTheme = try container.decodeIfPresent(
-            StandDisplayTheme.self,
-            forKey: .displayTheme
-        ) ?? .color
+        // 2.6.5~2.6.6 임시 공통 테마 ID가 남아 있어도 나머지 설정은 그대로 읽는다.
+        let storedTheme = try? container.decodeIfPresent(String.self, forKey: .displayTheme)
+        if ["auto", "automatic", "light", "night", "ultron"].contains(storedTheme ?? "") {
+            displayTheme = .color
+        } else {
+            displayTheme = try container.decodeIfPresent(
+                StandDisplayTheme.self,
+                forKey: .displayTheme
+            ) ?? .color
+        }
         portraitLayout = try container.decodeIfPresent(
             StandScreenLayout.self,
             forKey: .portraitLayout
